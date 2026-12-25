@@ -118,7 +118,7 @@ export function scorePair(target: MatchInput, candidate: MatchInput): MatchScore
   };
 }
 
-export const MATCH_THRESHOLD = 0.9;
+export const MATCH_THRESHOLD = 0.3;
 
 /** 从候选池中挑出得分最高且超过阈值的若干条 */
 export function pickTopMatches<T extends MatchInput & { id: number }>(
