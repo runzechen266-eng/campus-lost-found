@@ -47,12 +47,21 @@ export function logEvent(level: 'info' | 'warn' | 'error', event: string, data: 
   else console.log(line);
 }
 
-/** 包裹 API 处理函数：统一 try/catch + 500 兜底 + 访问日志 */
+/**
+ * 包裹 API 处理函数：统一 try/catch + 500 兜底 + 访问日志
+ *
+ * 重载说明：Next.js 15.5 在为动态路由生成类型时会取函数「最后一个」参数类型
+ * 与 RouteContext 比对，若写成 `ctx?: Ctx` 会得到 `Ctx | undefined`，assignable 检查失败。
+ * 因此对外暴露两个重载：调用侧仍可只传 req（测试用），类型侧最后一个签名固定为必传 ctx。
+ */
 export function withApi<Ctx = unknown>(
   name: string,
   handler: (req: Request, ctx: Ctx) => Promise<Response>,
-) {
-  return async (req: Request, ctx?: Ctx): Promise<Response> => {
+): {
+  (req: Request, ctx?: Ctx): Promise<Response>;
+  (req: Request, ctx: Ctx): Promise<Response>;
+} {
+  const wrapped = async (req: Request, ctx?: Ctx): Promise<Response> => {
     const startedAt = Date.now();
     try {
       const res = await handler(req, ctx as Ctx);
@@ -72,6 +81,11 @@ export function withApi<Ctx = unknown>(
       });
       return json({ error: '服务器开小差了，请稍后重试' }, { status: 500 });
     }
+  };
+
+  return wrapped as {
+    (req: Request, ctx?: Ctx): Promise<Response>;
+    (req: Request, ctx: Ctx): Promise<Response>;
   };
 }
 
