@@ -1,4 +1,4 @@
-name: CI/CD
+name: CI
 
 on:
   push:
@@ -28,51 +28,17 @@ jobs:
       - name: 安装依赖
         run: npm ci
 
-      - name: 代码规范检查
+      - name: 代码规范检查（lint）
         run: npm run lint
 
-      - name: 类型检查
+      - name: 类型检查（typecheck）
         run: npm run typecheck
 
-      - name: 自动化测试
+      - name: 自动化测试（vitest，24 条）
         run: npm run test
 
-      - name: 生产构建
+      - name: 生产构建（next build）
         run: npm run build
         env:
-          SESSION_SECRET: ci-build-secret-please-override-in-runtime-32
+          SESSION_SECRET: ci-build-secret-only-for-build-32chars
           DATABASE_PATH: memory
-
-  deploy:
-    name: 部署到 Vercel（仅 main 分支且检查全绿）
-    needs: build-test
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    environment:
-      name: production
-      url: ${{ steps.deploy.outputs.url }}
-    steps:
-      - name: 拉取代码
-        uses: actions/checkout@v4
-
-      - name: 安装 Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: 部署到 Vercel 生产环境
-        id: deploy
-        run: |
-          npm i -g vercel@latest
-          url=$(vercel deploy --prod --yes --token=$VERCEL_TOKEN)
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "已发布：$url"
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-
-      - name: 线上冒烟测试
-        run: |
-          npm ci
-          npm run smoke -- "${{ steps.deploy.outputs.url }}"
