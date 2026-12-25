@@ -194,3 +194,40 @@ export function withApi<Ctx = unknown>(
 | 线上可用性判断 | 不可靠，会顺着我说"应该能通" | 一律用 `curl` / 冒烟脚本实测 |
 
 **一句话总结**：AI 把"写代码"的边际成本压到很低，但把"验证"的责任推给了人——本项目 3 次翻车全部由**测试、运行时或 CI** 抓出，没有一次是靠读代码发现的。
+
+---
+
+## 第 8 轮：门禁实战——让流水线真的拦住一次错误
+
+**我的提示词**
+
+> 现在流水线是绿的，但我需要证明它真能拦人。故意把匹配阈值改坏，推上去看 CI 和部署会不会红；然后回滚，确认能恢复。
+
+**AI 输出**：把 `MATCH_THRESHOLD` 从 `0.3` 改成 `0.9`，并提交 `chore(match): 阈值误调至 0.9`。
+
+**实际结果（真实发生）**
+
+| 环节 | 结果 |
+| --- | --- |
+| 本地 `npm run test` | 2 个用例失败（`tests/unit/matching.test.ts` 的 Top5 断言与阈值边界断言） |
+| GitHub Actions（run 51769338697） | 结论 `failure`，在 test 阶段红灯 |
+| Netlify 构建（deploy 6b2e42ffc8a19a9212d166f4） | `error`：`Build script returned non-zero exit code: 2`，**线上仍是上一个成功版本**，没有被坏代码顶掉 |
+| 回滚提交 `c1c862b` | 恢复 `0.3`，本地 24 条用例全绿，Actions 与 Netlify 双双恢复成功发布 |
+
+**我的人工判断**：这一步把"CI/CD"从概念变成了可验证的事实——失败是真的被拦住，恢复是真的自动发布，回滚成本是一条 commit。报告里的失败截图与恢复截图都来自这两次真实运行，不是构造的。
+
+---
+
+## 第 9 轮：部署踩坑——Supabase 直连在 Serverless 上挂住
+
+**现象**：Netlify 首次构建成功、`Published`，但打开首页 500、`/api/health` 请求一直挂到超时。
+
+**排查顺序**
+
+1. 站点被 SSO 保护（`sso_login=true`）导致 401 → 关闭后变成 500，排除权限问题；
+2. 确认环境变量 `DATABASE_URL`、`SESSION_SECRET` 都已注入（Netlify Env API 读回明文，scope 含 builds/functions/runtime）；
+3. 对比 DNS：`db.<ref>.supabase.co` 只有 **AAAA（IPv6）** 记录，而 AWS Lambda 侧没有 IPv6 出口 → TCP 握手挂住 → 请求超时被兜底成 500。
+
+**修复**：改用 Supavisor 连接池地址（IPv4）。遍历各区域主机名后定位到本项目实际区域，最终串为 `postgresql://postgres.<ref>:***@aws-1-eu-west-1.pooler.supabase.com:5432/postgres`，用户名为 `postgres.<project-ref>` 形式。替换 Netlify 环境变量后重新部署，`/api/health` 返回 `{"status":"ok","db":"up","driver":"postgres"}`，冒烟脚本 6/6 通过。
+
+**复盘**：本地能连不等于线上能连——本地有 IPv6，Serverless 没有。这类"环境差异"只有跑到真实平台上才会暴露，属于 AI 完全无法预判、必须实测的一类问题。
